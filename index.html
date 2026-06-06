@@ -28,6 +28,10 @@
       height: 100%;
     }
 
+    #gameCanvas.mouse-nav {
+      cursor: crosshair;
+    }
+
     /* ── Общий оверлей (старт / пауза) ── */
     .overlay {
       position: fixed;
@@ -115,10 +119,10 @@
       font-style: italic;
     }
 
-    /* ── Спокойная фраза ── */
+    /* ── Спокойная фраза (выше подсказки управления) ── */
     #phraseBox {
       position: fixed;
-      bottom: calc(env(safe-area-inset-bottom, 16px) + 16px);
+      bottom: calc(env(safe-area-inset-bottom, 16px) + 78px);
       left: 50%;
       transform: translateX(-50%);
       max-width: min(90vw, 520px);
@@ -160,10 +164,10 @@
       pointer-events: auto;
     }
 
-    /* ── Подсказка управления ── */
+    /* ── Подсказка управления (внизу экрана) ── */
     #controlsHint {
       position: fixed;
-      bottom: calc(env(safe-area-inset-bottom, 16px) + 60px);
+      bottom: calc(env(safe-area-inset-bottom, 16px) + 14px);
       left: 50%;
       transform: translateX(-50%);
       font-size: clamp(0.7rem, 2vw, 0.8rem);
@@ -232,7 +236,7 @@
   <button id="musicBtn" class="btn" title="Музыка вкл/выкл">♪</button>
 
   <!-- Подсказка -->
-  <p id="controlsHint">Стрелки / WASD — или коснись воды, куда плыть</p>
+  <p id="controlsHint"></p>
 
   <script>
     /* ═══════════════════════════════════════════════
@@ -321,8 +325,22 @@
     // ── Ввод: клавиатура ──
     const keys = {};
 
-    // ── Ввод: касание (цель движения) ──
-    let touchTarget = null; // { x, y } в координатах мира или null
+    // ── Ввод: цель движения (мышь / касание)
+    let touchTarget = null;
+
+    /* ── Мобильное устройство или десктоп ── */
+    function isTouchDevice() {
+      return window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+    }
+
+    function updateControlsHint() {
+      controlsHint.textContent = isTouchDevice()
+        ? 'Коснись воды, куда плыть'
+        : 'Стрелки / WASD — или кликни по воде, куда плыть';
+    }
+
+    updateControlsHint();
+    window.addEventListener('resize', updateControlsHint);
 
     // ── Огоньки ──
     let lights = [];
@@ -352,14 +370,11 @@
        Инициализация размеров холста
        ───────────────────────────────────────────── */
     function resize() {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
-      initStars();
-      initPetals();
-      initShoreLights();
-      initTrees();
-      initWaterSparkles();
-      buildShoreProfile();
+      const w = Math.max(window.innerWidth || 800, 320);
+      const h = Math.max(window.innerHeight || 600, 480);
+      canvas.width = w;
+      canvas.height = h;
+      rebuildWorld();
     }
 
     window.addEventListener('resize', resize);
@@ -484,6 +499,21 @@
           phase: Math.random() * Math.PI * 2,
           speed: 0.02 + Math.random() * 0.04,
           size: 0.5 + Math.random() * 1.5,
+        });
+      }
+    }
+
+    /* ── Огни на дальнем берегу ── */
+    function initShoreLights() {
+      shoreLights = [];
+      const count = 5 + Math.floor(Math.random() * 4);
+      const horizonY = getHorizonY();
+      for (let i = 0; i < count; i++) {
+        shoreLights.push({
+          x: 40 + Math.random() * (canvas.width - 80),
+          y: horizonY - 8 - Math.random() * 25,
+          radius: 1.5 + Math.random() * 2,
+          flicker: Math.random() * Math.PI * 2,
         });
       }
     }
@@ -671,12 +701,11 @@
     }
 
     /* ─────────────────────────────────────────────
-       Сброс игры
+       Сброс счёта и позиции (мир не трогаем)
        ───────────────────────────────────────────── */
-    function resetGame() {
+    function resetGameState() {
       score = 0;
       phraseIndex = -1;
-      time = 0;
       counterEl.textContent = 'Огоньки: 0';
       phraseBox.classList.remove('show');
       phraseBox.textContent = '';
@@ -685,15 +714,27 @@
       boat.x = canvas.width / 2;
       boat.y = canvas.height * 0.65;
       boat.angle = -Math.PI / 2;
-
+      boat.moving = false;
       touchTarget = null;
+      initLights();
+    }
+
+    /* ─────────────────────────────────────────────
+       Полная перезагрузка мира (resize / «Начать заново»)
+       ───────────────────────────────────────────── */
+    function rebuildWorld() {
+      if (canvas.width < 1 || canvas.height < 1) return;
       initStars();
       initPetals();
       initShoreLights();
       initTrees();
       initWaterSparkles();
       buildShoreProfile();
-      initLights();
+    }
+
+    function resetGame() {
+      resetGameState();
+      rebuildWorld();
     }
 
     /* ─────────────────────────────────────────────
@@ -886,15 +927,19 @@
        Старт / перезапуск
        ───────────────────────────────────────────── */
     function startGame() {
-      resetGame();
+      resetGameState(); // берег и лес остаются как на заставке
       gameRunning = true;
       startOverlay.classList.add('hidden');
       hud.classList.add('visible');
       restartBtn.classList.add('visible');
       controlsHint.classList.add('visible');
       musicBtn.classList.add('visible');
-      ambientMusic.start();
-      requestAnimationFrame(gameLoop);
+      if (!isTouchDevice()) canvas.classList.add('mouse-nav');
+      try {
+        ambientMusic.start();
+      } catch (err) {
+        console.warn('Музыка недоступна:', err);
+      }
     }
 
     startBtn.addEventListener('click', startGame);
@@ -919,29 +964,49 @@
     });
 
     /* ─────────────────────────────────────────────
-       Управление: касание — тап задаёт цель
+       Управление: мышь (веб) и касание (мобильные)
        ───────────────────────────────────────────── */
-    function screenToWorld(sx, sy) {
-      return { x: sx, y: sy };
+    function clientToCanvas(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (clientX - rect.left) * (canvas.width / rect.width),
+        y: (clientY - rect.top) * (canvas.height / rect.height),
+      };
     }
 
-    canvas.addEventListener('touchstart', (e) => {
+    function setMoveTarget(clientX, clientY) {
       if (!gameRunning) return;
+      const pt = clientToCanvas(clientX, clientY);
+      // только по воде
+      if (pt.y >= getWaterTop()) {
+        touchTarget = pt;
+      }
+    }
+
+    // Мобильные: касание воды
+    canvas.addEventListener('touchstart', (e) => {
+      if (!gameRunning || !isTouchDevice()) return;
       e.preventDefault();
       const touch = e.touches[0];
-      touchTarget = screenToWorld(touch.clientX, touch.clientY);
+      setMoveTarget(touch.clientX, touch.clientY);
     }, { passive: false });
 
     canvas.addEventListener('touchmove', (e) => {
-      if (!gameRunning) return;
+      if (!gameRunning || !isTouchDevice()) return;
       e.preventDefault();
       const touch = e.touches[0];
-      touchTarget = screenToWorld(touch.clientX, touch.clientY);
+      setMoveTarget(touch.clientX, touch.clientY);
     }, { passive: false });
 
-    canvas.addEventListener('touchend', () => {
-      // цель остаётся — лодка доплывёт; можно сбросить:
-      // touchTarget = null;
+    // Десктоп: мышь по воде
+    canvas.addEventListener('mousedown', (e) => {
+      if (!gameRunning || isTouchDevice() || e.button !== 0) return;
+      setMoveTarget(e.clientX, e.clientY);
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+      if (!gameRunning || isTouchDevice() || !(e.buttons & 1)) return;
+      setMoveTarget(e.clientX, e.clientY);
     });
 
     /* ─────────────────────────────────────────────
@@ -957,7 +1022,7 @@
       if (keys['ArrowLeft'] || keys['KeyA']) inputX -= 1;
       if (keys['ArrowRight'] || keys['KeyD']) inputX += 1;
 
-      // Касание: движение к точке на воде
+      // Мышь / касание: движение к точке на воде
       if (touchTarget) {
         const dx = touchTarget.x - boat.x;
         const dy = touchTarget.y - boat.y;
@@ -1179,7 +1244,7 @@
     /* ── Трава и камыши на берегу ── */
     function drawShoreVegetation() {
       ctx.lineCap = 'round';
-      for (let x = 0; x < canvas.width; x += 5) {
+      for (let x = 0; x < canvas.width; x += 12) {
         const baseY = shoreYAt(x);
         const hash = Math.sin(x * 0.47) * Math.sin(x * 0.19);
 
@@ -1268,18 +1333,21 @@
       ctx.fillStyle = skyReflect;
       ctx.fillRect(0, waterTop, canvas.width, waterH * 0.45);
 
-      // Зеркальное отражение деревьев
-      ctx.globalAlpha = 0.09;
+      // Зеркальное отражение леса (упрощённые силуэты — быстрее, чем полные деревья)
+      ctx.globalAlpha = 0.1;
       for (const tree of trees) {
         const distort = Math.sin(time * 0.7 + tree.seed) * 3;
-        const reflectX = tree.x + distort;
-        const distFromShore = tree.baseY - waterTop;
-        const reflectBaseY = waterTop + 8 + distFromShore * 0.5;
-        ctx.save();
-        ctx.translate(0, reflectBaseY + (tree.baseY - waterTop) * 0.45);
-        ctx.scale(1, -0.42);
-        drawSingleTree(tree, 0.4 + tree.depth * 0.35, reflectX, waterTop);
-        ctx.restore();
+        const rx = tree.x + distort;
+        const reflectTop = waterTop + 10 + (tree.baseY - waterTop) * 0.35;
+        const rw = tree.width * 0.55;
+        const rh = tree.height * 0.35;
+        const rg = ctx.createRadialGradient(rx, reflectTop + rh * 0.3, 0, rx, reflectTop + rh * 0.3, rw);
+        rg.addColorStop(0, `rgba(14, 26, 22, ${0.35 + tree.depth * 0.25})`);
+        rg.addColorStop(1, 'rgba(8, 14, 12, 0)');
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.ellipse(rx, reflectTop + rh * 0.4, rw, rh * 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.globalAlpha = 1;
 
@@ -1336,8 +1404,8 @@
 
       // ── 5. Блики на гребнях волн (specular от луны) ──
       ctx.globalCompositeOperation = 'lighter';
-      for (let x = 0; x < canvas.width; x += 7) {
-        for (let surf = 0; surf < 3; surf++) {
+      for (let x = 0; x < canvas.width; x += 14) {
+        for (let surf = 0; surf < 2; surf++) {
           const off = surf * 22;
           const wy = waveSurfaceY(x, time * 0.015, off);
           const wyPrev = waveSurfaceY(x - 3, time * 0.015, off);
@@ -1618,6 +1686,10 @@
 
     /* ── Общая отрисовка сцены ── */
     function drawScene() {
+      // Страховка: данные берега должны быть готовы и в игре, и на заставке
+      if (shoreProfile.length === 0) buildShoreProfile();
+      if (trees.length === 0) initTrees();
+
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       drawSky();
       drawWater();
@@ -1628,37 +1700,37 @@
     }
 
     /* ─────────────────────────────────────────────
-       Главный игровой цикл
+       Единый цикл анимации (заставка + игра)
        ───────────────────────────────────────────── */
-    function gameLoop(timestamp) {
-      if (!gameRunning) return;
-
+    function mainLoop(timestamp) {
       time = timestamp * 0.001;
 
-      updateBoat();
-      updatePetals();
-      checkCollisions();
-      drawScene();
+      try {
+        if (gameRunning) {
+          updateBoat();
+          checkCollisions();
+        }
+        updatePetals();
+        drawScene();
+      } catch (err) {
+        console.error('Ошибка отрисовки:', err);
+      }
 
-      requestAnimationFrame(gameLoop);
+      requestAnimationFrame(mainLoop);
     }
 
-    // Предзагрузка фона
-    initStars();
-    initPetals();
-    initShoreLights();
-    initTrees();
-    initWaterSparkles();
-    buildShoreProfile();
-
-    function idleLoop(timestamp) {
-      if (gameRunning) return;
-      time = timestamp * 0.001;
-      updatePetals();
-      drawScene();
-      requestAnimationFrame(idleLoop);
+    // Запуск
+    try {
+      rebuildWorld();
+      requestAnimationFrame(mainLoop);
+    } catch (err) {
+      console.error('Ошибка запуска игры:', err);
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<p style="position:fixed;bottom:20px;left:20px;right:20px;color:#ffb4b4;background:#2a1020;padding:12px;border-radius:8px;z-index:99;font-family:sans-serif">Ошибка: '
+          + err.message + '</p>'
+      );
     }
-    requestAnimationFrame(idleLoop);
   </script>
 </body>
 </html>
